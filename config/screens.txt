@@ -1,0 +1,37 @@
+# Screen map: where every menu of the game is and how to get there.
+# The "goto NAME" command in tasks.txt uses it: it looks at what is on the phone,
+# finds the deepest screen on the way that is already showing (or a button into
+# one, like the bottom-menu tabs), and only does the remaining steps.
+#
+#   screen NAME  parent PARENT  enter tap TEMPLATE | enter tapxy X Y  marker TEMPLATE[|TEMPLATE...]
+#
+# marker = a picture that is only on that screen (how the bot recognises it).
+# A screen without a marker still works for "goto", but can't be recognised as a
+# starting point. To add a new mode later: one line here, then "goto NAME" in its task.
+
+screen home              marker home_marker
+
+# --- Events (bottom menu, right) --------------------------------------------------
+screen events            parent home            enter tap tab_events            marker events_dungeon|events_challenge|events_arena_tab
+screen events_challenge  parent events          enter tap events_challenge      marker challenge_seal
+screen events_dungeon    parent events          enter tap events_dungeon        marker dungeon_gold_cave|dungeon_abyssal_tide|dungeon_shackled_jungle
+screen events_arena      parent events          enter tap events_arena_tab      marker events_arena_entry|events_peak_entry
+
+screen seal              parent events_challenge enter tap challenge_seal       marker seal_title
+screen gold_cave         parent events_dungeon  enter tap dungeon_gold_cave     marker gold_cave_title
+screen abyssal_tide      parent events_dungeon  enter tap dungeon_abyssal_tide  # marker: needs a screenshot of its screen
+screen shackled_jungle   parent events_dungeon  enter tapxy 760 1150            marker jungle_title
+screen ruins             parent events_dungeon  enter tapxy 540 870             marker ruins_title
+screen ruins_pack        parent ruins           enter tap ruins_pack_btn        marker ruins_pack_title
+screen arena             parent events_arena    enter tap events_arena_entry    marker arena_btn_challenge
+screen peak_arena        parent events_arena    enter tap events_peak_entry     marker peak_refresh
+
+# --- Shop (bottom menu, left) -----------------------------------------------------
+screen shop              parent home            enter tap tab_shop              marker shop_tab_wish
+screen shop_limited      parent shop            enter tapxy 750 2125            marker shop_limited_weekly
+screen shop_gear_chest   parent shop            enter tapxy 330 2128
+screen shop_topup        parent shop            enter tapxy 970 2125
+
+# --- Guild (home screen) ----------------------------------------------------------
+screen guild             parent home            enter tap home_guild            marker guild_mi_entry
+screen monster_invasion  parent guild           enter tap guild_mi_entry        marker mi_title

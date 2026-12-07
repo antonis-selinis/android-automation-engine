@@ -1,0 +1,727 @@
+# Menu tasks. Each name after tap/wait/... is a template: templates/archero2/<name>.png
+#
+#   home                  go back to the home screen
+#   (NAME can be "a|b": whichever of the two images is on screen)
+#   tap   NAME [sec]      wait for NAME and tap it; task FAILS if not found (default 6 s)
+#   tap?  NAME [sec]      same, but optional (default 3 s)
+#   wait  NAME [sec]      wait until NAME is visible; fails if not
+#   wait? NAME [sec]      optional wait
+#   tapall NAME [max]     keep tapping NAME while it is visible (claim buttons)
+#   stopif NAME [sec]     if NAME is visible, end the task here (e.g. "no attempts left")
+#   tapxyif KEY VALUE X Y tap X,Y only when bot.ini has KEY = VALUE
+#   stopifsetting KEY     end the task if KEY = true in bot.ini (e.g. hatching_paused)
+#   days LIST             only run on these days (UTC), e.g. days tue,thu,sat,sun
+#   daily                 run this task only once per UTC day (remembered in a2bot_state.txt)
+#   repeat N ... endrepeat   do the steps in between N times
+#   ifsetting KEY VALUE ... endif  do the steps in between only if bot.ini has KEY = VALUE
+#   ifnot NAME [sec] ... endif  do the steps in between only if NAME is NOT on screen
+#   iftap NAME [sec] ... endif  tap NAME if it is there and do the steps in between;
+#                         if it is not there, skip them
+#   stopifzero X Y W H    read the number in that box (e.g. tickets left at the top);
+#                         end the task if it is 0 (or unreadable, to be safe)
+#   pickweakest BTN DX DY W H
+#                         find every BTN (e.g. each opponent's Fight button), read the
+#                         power number in the box at (button centre + DX,DY), size WxH,
+#                         and tap the button of the lowest one. Needs num_0..num_9
+#                         templates (plus num_dot, num_k, num_m if power shows 1.2M etc).
+#   tapxy X Y             tap a fixed position (1080x2400 screen)
+#   swipe X1 Y1 X2 Y2 [ms]   drag from X1,Y1 to X2,Y2 (e.g. scroll a list down)
+#   buyfrom LIST          shop: go through the item templates in bot.ini's LIST, best first;
+#                         skip sold-out/missing ones, buy Max of each, stop when money runs out
+#   checkmaxed LIST       on Gear > Characters: mark heroes of LIST whose counter shows the
+#                         maxed bar (hero_maxed_bar) so buyfrom skips their shards
+#   tapuntil X Y NAME [max]  tap X,Y until NAME is visible (fails after max taps)
+#   done                  end the task here as finished
+#   sleep MS
+#   back                  Android back button
+#
+# The template names below are placeholders: walk through each task by hand,
+# take screenshots (a2bot screenshot), crop the buttons and save them under
+# these names, then adjust the steps so they match the real menus.
+
+task collect_energy
+  home
+  tapxy 440 148                   # energy bolt at the top (its look changes when energy is full)
+  sleep 1500
+  repeat 3                        # free x5 energy, up to 3 chances a day (claimed instantly)
+    iftap energy_free_btn 2       # green "Free"; the grey used-up button is never matched
+      sleep 1200
+    endif
+  endrepeat
+  tap? btn_close_x 2              # close Purchase Energy (never the 100-gem button)
+  home
+end
+
+task quick_hunt
+  # Free (ad) Quick Hunt: set up tomorrow. For now: just claim the idle hunt rewards.
+  home
+  stopifnodot home_hunt_chest
+  tap home_hunt_chest            # "Hunt" on the home screen -> Hunt Gains
+  tap? btn_claim 3
+  home
+end
+
+task quick_hunt_energy
+  # Runs after the chapter runs: spends the remaining energy, 5 per hunt (x1).
+  home
+  tap home_hunt_chest
+  tap btn_quick_hunt
+  tapuntil 937 1480 qh_mult_x1 4  # make sure the multiplier is x1
+  repeat 16                       # 80 energy / 5 at most
+    tap qh_energy_btn             # the "x5" energy button
+    stopif energy_purchase_popup 2  # not enough energy -> the game offers to buy: stop
+    wait qh_reward 6
+    sleep 800
+    tapxy 540 2150                # "Tap empty area to close"
+    sleep 800
+  endrepeat
+  home
+end
+
+task quick_hunt_free
+  # The 2 free Quick Hunts (instant, no ad). Once a day.
+  daily
+  home
+  tap home_hunt_chest
+  tap btn_quick_hunt
+  sleep 1000
+  repeat 2
+    tapxy 375 1562                # "Free" button (greyed when no chances left: nothing happens)
+    ifnot qh_reward 4
+      done                        # no reward screen -> no free chances left today
+    endif
+    sleep 800
+    tapxy 540 2150                # "Tap empty area to close"
+    sleep 1000
+  endrepeat
+  home
+end
+
+task quick_hunt_6
+  # Start of the day: 6 Quick Hunts with energy at x1 (5 energy each), once a day.
+  daily
+  home
+  tap home_hunt_chest
+  tap btn_quick_hunt
+  tapuntil 937 1480 qh_mult_x1 4  # make sure the multiplier is x1
+  repeat 6
+    tap qh_energy_btn
+    stopif energy_purchase_popup 2  # not enough energy -> stop, never buy
+    wait qh_reward 6
+    sleep 800
+    tapxy 540 2150                # "Tap empty area to close"
+    sleep 800
+  endrepeat
+  home
+end
+
+task guild_help
+  home
+  tap? home_help 2               # handshake bubble above "Guild"; skipped when it isn't there
+  sleep 2000                     # result shows up if today's help limit isn't reached
+  home                           # closes the result (Back) and returns home
+end
+
+task friends_energy
+  home
+  stopifnodot home_friends
+  tap home_friends               # "Friends" in the right-hand column
+  tap? friends_claim_all 4       # "Claim & Gift All" (does nothing once today's claims are used)
+  sleep 1500
+  home                           # closes rewards / the list
+end
+
+task guild_shop
+  daily                          # the Guild Store refreshes once a day
+  home
+  tap tab_gear                   # bottom menu: Gear
+  tapxy 180 905                  # "Characters" tab
+  sleep 1200
+  checkmaxed guild_shop_priority # heroes showing 0 + green bar are maxed -> skipped below
+  home
+  tap home_guild
+  tap guild_menu_shop
+  sleep 1000
+  buyfrom guild_shop_priority    # list in bot.ini: first available shard gets bought (Max)
+  home
+end
+
+task camp
+  home
+  tap home_camp                  # "Camp" left of the Start button
+  sleep 1500
+  iftap camp_egg_bubble 3        # hatched eggs ready -> collect, then close the rewards
+    sleep 2500
+    repeat 3                     # Rewards, then possibly "new Mystling unlocked": tap empty area each time
+      tapxy 540 300              # top of the screen (just the "Camp" banner when nothing is open)
+      sleep 1500
+    endrepeat
+  endif
+  iftap camp_chest_gold 2        # big chest opens its own screen -> back arrow returns to Camp
+    sleep 2000
+    tap? btn_back_arrow 3
+    sleep 1500
+  endif
+  repeat 2                       # the silver chests open the airship screen
+    iftap camp_chest_silver 2
+      sleep 2500
+      tapxy 540 1600                 # close the rewards popup (empty map spot, harmless without popup)
+      sleep 1500
+      tapxy 790 2330                 # bottom tab "Personal Trade" (any airship opens this menu)
+      sleep 1500
+      repeat 3                       # collect every other airship that came back
+        iftap airship_collect 2      # chest bubble above a returned airship
+          sleep 2000
+          tapxy 540 1600             # close the rewards popup
+          sleep 1500
+        endif
+      endrepeat
+      repeat 3                       # send out new ones (free)
+        iftap airship_plus 2         # green "+" on a free slot
+          tap airship_depart 4       # "Depart" (no popup after)
+          sleep 1500
+        endif
+      endrepeat
+      tap? btn_back_arrow 3          # back to Camp
+      sleep 1500
+    endif
+  endrepeat
+  repeat 4                       # gift boxes above the walking pets
+    iftap camp_gift 2
+      sleep 2000
+      tapxy 540 300              # close the rewards (just the "Camp" banner otherwise)
+      sleep 1200
+    endif
+  endrepeat
+  iftap camp_airship_ready 2     # green airship bubble on the left -> Personal Trade
+    sleep 2500
+    tapxy 540 1600                 # close the rewards popup (empty map spot, harmless without popup)
+    sleep 1500
+    tapxy 790 2330                 # bottom tab "Personal Trade" (any airship opens this menu)
+    sleep 1500
+    repeat 3                       # collect every other airship that came back
+      iftap airship_collect 2      # chest bubble above a returned airship
+        sleep 2000
+        tapxy 540 1600             # close the rewards popup
+        sleep 1500
+      endif
+    endrepeat
+    repeat 3                       # send out new ones (free)
+      iftap airship_plus 2         # green "+" on a free slot
+        tap airship_depart 4       # "Depart" (no popup after)
+        sleep 1500
+      endif
+    endrepeat
+    tap? btn_back_arrow 3          # back to Camp
+    sleep 1500
+  endif
+  home                           # back arrow -> home
+end
+
+task hatchery
+  stopifsetting hatching_paused  # bot.ini: true while saving eggs for Contract Mystling
+  home
+  tap home_camp
+  sleep 1500
+  tap camp_hatchery              # "Hatchery" building
+  tap hatchery_bulk_btn          # "Bulk Hatching" bottom right
+  wait hatch_start_btn 4
+  tapxyif hatch_rarity high 250 990   # "Higher rarity first"
+  tapxyif hatch_rarity low 660 990    # "Lower rarity first"
+  sleep 500
+  tap hatch_start_btn            # aspect (Demon/Undead/...) stays as chosen in the game
+  sleep 2000
+  home
+end
+
+task mystling_starup
+  home
+  tap home_camp
+  sleep 1500
+  tap camp_hatchery
+  tap hatchery_mystling          # "Mystling" bottom right of the Hatchery
+  sleep 1500
+  tap? mystling_max_starup 3     # free; stars up every aspect at once
+  sleep 1500
+  home
+end
+
+task gear_upgrade
+  daily                          # one upgrade a day (daily quest)
+  home
+  tap tab_gear                   # bottom menu: Gear
+  tapxy 540 905                  # "Gear" tab
+  sleep 1200
+  # Preferred: tap the piece showing the green up-arrow (upgradeable), then upgrade it.
+  iftap gear_green_arrow 2
+    sleep 1500
+    iftap gear_btn_upgrade 2     # grey (unaffordable) button is never matched
+      sleep 1500
+      tap? btn_close_x 2
+      done
+    endif
+    tap? btn_close_x 2
+    sleep 700
+  endif
+  # Fallback: no arrow found -> try the 6 equipped slots in turn.
+  tapxy 140 362
+  sleep 1200
+  iftap gear_btn_upgrade 2
+    sleep 1500
+    tap? btn_close_x 2
+    done
+  endif
+  tap? btn_close_x 2
+  sleep 700
+  tapxy 140 550
+  sleep 1200
+  iftap gear_btn_upgrade 2
+    sleep 1500
+    tap? btn_close_x 2
+    done
+  endif
+  tap? btn_close_x 2
+  sleep 700
+  tapxy 140 737
+  sleep 1200
+  iftap gear_btn_upgrade 2
+    sleep 1500
+    tap? btn_close_x 2
+    done
+  endif
+  tap? btn_close_x 2
+  sleep 700
+  tapxy 930 362
+  sleep 1200
+  iftap gear_btn_upgrade 2
+    sleep 1500
+    tap? btn_close_x 2
+    done
+  endif
+  tap? btn_close_x 2
+  sleep 700
+  tapxy 930 550
+  sleep 1200
+  iftap gear_btn_upgrade 2
+    sleep 1500
+    tap? btn_close_x 2
+    done
+  endif
+  tap? btn_close_x 2
+  sleep 700
+  tapxy 930 737
+  sleep 1200
+  iftap gear_btn_upgrade 2
+    sleep 1500
+    tap? btn_close_x 2
+    done
+  endif
+  tap? btn_close_x 2
+  sleep 700
+  home
+end
+
+task runes_fuse
+  days mon                       # once a week: Monday (UTC) ...
+  daily                          # ... and only once that day
+  home
+  tap tab_gear                   # bottom menu: Gear
+  tapxy 900 905                  # "Runes" tab
+  sleep 1200
+  tap runes_workshop_btn         # "Rune Workshop"
+  tap runes_quick_fuse           # "Quick Fuse" (free)
+  sleep 2500
+  tapxy 540 2200                 # "Fusion successful" -> tap empty area
+  sleep 1200
+  home
+end
+
+task ruins_pack
+  resume ruins_pack_title pack   # already inside the Pack
+  goto ruins
+  stopifnodot ruins_pack_btn     # no red dot on "Pack" -> nothing free left
+  goto ruins_pack
+  label pack
+  sleep 1000
+  tapall ruins_free 3            # daily / weekly packs: only the "Free" buttons, never a price
+  swipe 540 1900 540 900 700     # one scroll reaches the monthly packs at the end
+  sleep 800
+  tapall ruins_free 3
+  home
+end
+
+task shop_chests
+  stopifnodot tab_shop
+  goto shop_gear_chest           # Shop > Gear Chest
+  repeat 4                       # scroll a bit at a time until the Silver / Obsidian chests show
+    ifnot shop_chest_free 1
+      swipe 540 1700 540 1100 600
+    endif
+  endrepeat
+  repeat 2                       # Silver and Obsidian: only the green "Draw x1 Free" buttons
+    iftap shop_chest_free 2
+      sleep 3000
+      tapxy 540 300              # close the result ("Tap empty area"); NEVER "Draw Again" (costs a key)
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
+task shop_free_packs
+  stopifnodot tab_shop
+  goto shop_limited              # Shop > Limited Offer (the shop opens on the last tab used)
+  sleep 1000
+  # Daily / Weekly / Monthly Special sub-tabs: take every "Free" pack (claimed instantly)
+  tapxy 200 2000                 # Daily Special
+  sleep 1500
+  tapall ruins_free 3
+  swipe 540 1600 540 900 600
+  tapall ruins_free 3
+  tapxy 540 2000                 # Weekly Special
+  sleep 1500
+  tapall ruins_free 3
+  swipe 540 1600 540 900 600
+  tapall ruins_free 3
+  tapxy 880 2000                 # Monthly Special
+  sleep 1500
+  tapall ruins_free 3
+  swipe 540 1600 540 900 600
+  tapall ruins_free 3
+  tapxy 970 2125                 # "Top Up" tab
+  sleep 2000
+  tapxy 540 2000                 # "Gold" sub-tab
+  sleep 1500
+  repeat 2                       # free gold: up to 2 claims a day (red number on the card)
+    iftap ruins_free 3
+      sleep 2500
+      tapxy 540 300              # close a rewards popup if one shows (harmless otherwise)
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
+task claim_mail
+  home
+  stopifnodot 90 345              # no red dot on the three-bars button -> no mail
+  tapxy 90 345                   # the three-bars button on the left of the home screen
+  sleep 1500
+  tap side_menu_mail             # "Mail" in the side menu
+  sleep 1500
+  iftap mail_claim_all 2         # "Claim All"
+    sleep 2500
+    tapxy 540 300                # close the Rewards screen
+    sleep 1200
+  endif
+  tap? btn_close_x 2             # close the Mail window
+  sleep 800
+  tap? side_menu_x 2             # the X at the bottom of the side menu
+  sleep 800
+  home
+end
+
+task privilege_cards
+  home
+  stopifnodot home_privilege 40    # nothing to claim without a red dot
+  tap home_privilege             # "Privilege Card" on the left of the home screen
+  sleep 2000
+  iftap privilege_claim_all 2    # green "Claim All" at the bottom (only claims, never buys)
+    sleep 2500
+    tapxy 540 300                # close the Rewards screen
+    sleep 1200
+  endif
+  home                           # back arrow -> home
+end
+
+task great_value
+  home
+  stopifnodot home_great_value 40
+  tap home_great_value           # "Great Value" on the left of the home screen
+  sleep 2000
+  tapxy 360 2340                 # "Daily Rewards" tab at the bottom
+  sleep 1500
+  tapall gv_free 3               # Bonus Pack "Free" (claimed instantly); never the priced packs
+  # Battle Pass, Adventure Fund, Sky Tower Fund: "Claim All" only shows when something is ready (= the red dot)
+  tapxy 570 2340                 # "Battle Pass" tab
+  sleep 1500
+  iftap bp_claim_all|fund_claim_all 2
+    sleep 2500
+    tapxy 540 300                # close the Rewards screen
+    sleep 1200
+  endif
+  tapxy 800 2340                 # "Adventure Fund" tab
+  sleep 1500
+  iftap bp_claim_all|fund_claim_all 2
+    sleep 2500
+    tapxy 540 300
+    sleep 1200
+  endif
+  tapxy 995 2340                 # "Sky Tower Fund" tab
+  sleep 1500
+  iftap bp_claim_all|fund_claim_all 2
+    sleep 2500
+    tapxy 540 300
+    sleep 1200
+  endif
+  home
+end
+
+task umbral_supplies
+  home
+  stopifnodot home_umbral
+  tap home_umbral                # "Umbral Tempest" right of the Start button
+  tap umbral_frontline           # "Frontline Supplies" in its bottom menu
+  tap? frontline_claim_all 3     # green "Claim All" (never the paid buttons next to it)
+  sleep 1500
+  home
+end
+
+task seal
+  resume seal_tip_quick_raid tip  # Quick Raid "Tip" popup already open
+  goto seal                      # Events > Challenge > Seal, from wherever the game is
+  stopif dungeon_no_attempts 2
+  label tip
+  iftap seal_tip_quick_raid 1    # started on the Tip popup: confirm it first
+    sleep 2500
+    tapxy 540 300
+    sleep 1200
+  endif
+  repeat 3                       # use every free chance (a used-up one just does nothing)
+    iftap btn_quick_raid|goldcave_quick_raid 3
+      tap? seal_tip_quick_raid 3   # "Tip ... Continue?" popup -> yellow Quick Raid (free, uses a battle chance)
+      sleep 2500
+      tapxy 540 300              # close the rewards (empty top area, harmless otherwise)
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
+task shackled_jungle
+  goto? shackled_jungle         # closed today -> skip
+  sleep 1000
+  ifnot jungle_quick_raid 2      # Quick Raid only shows on a cleared stage:
+    tap? jungle_stage_left 2     # go back exactly one stage
+    sleep 1500
+  endif
+  repeat 3                       # use every free chance
+    iftap jungle_quick_raid 3
+      sleep 2500
+      tapxy 540 300              # close the rewards
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
+task abyssal_tide
+  goto abyssal_tide             # Events > Dungeon > Abyssal Tide, from wherever the game is
+  stopif dungeon_no_attempts 2
+  repeat 3                       # use every free chance (a used-up one just does nothing)
+    iftap btn_quick_raid|goldcave_quick_raid 3
+      sleep 2500
+      tapxy 540 300              # close the rewards (empty top area, harmless otherwise)
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
+task gold_cave
+  goto gold_cave
+  stopif dungeon_no_attempts 2
+  repeat 3                       # use every free chance (a used-up one just does nothing)
+    iftap btn_quick_raid|goldcave_quick_raid 3
+      sleep 2500
+      tapxy 540 300              # close the rewards (empty top area, harmless otherwise)
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
+# Arena / Peak Arena: free tickets only, always the opponent with the lowest power.
+# Steps marked NEED are guesses until there are screenshots of those screens.
+task arena
+  daily
+  resume arena_result_vs arena                   # sitting on an Arena result screen: close it and go on
+  goto arena                                     # Events > Arena > Arena, from wherever the game is
+  label arena
+  tap? btn_result_confirm 1            # started on a result screen: close it first
+  sleep 1500
+  repeat 8
+    tap arena_btn_challenge            # "Challenge x1" at the bottom
+    ifnot arena_opponent_fight 5       # no opponent list (out of tickets / buy offer) -> stop, never buy
+      done
+    endif
+    pickweakest arena_opponent_fight -660 88 170 34 pw
+    stopif buy_title 3                 # "Purchase Arena Tickets" popup = out of tickets -> stop (X closes it), never buy
+    wait arena_result_vs|result_damage_count 150   # Victory / Defeat screen ("Vs" between the players)
+    tap btn_result_confirm
+    sleep 2500
+  endrepeat
+  home
+end
+
+task peak_arena
+  daily
+  resume result_damage_count peak                # sitting on a Peak result screen
+  goto peak_arena                                # Events > Arena > Peak Arena
+  label peak
+  tap? btn_result_confirm 1            # started on a Peak result screen: close it first
+  sleep 1000
+  repeat 2                             # 2 attacks = daily rewards, win or lose
+    wait peak_refresh 10               # opponent list is showing
+    tap peak_swords                    # any opponent is fine
+    sleep 1500
+    tap peak_start_battle              # "Start battle x1" (free Peak ticket)
+    sleep 3000
+    wait result_damage_count 150       # Victory / Defeat screen (win or lose both count)
+    tap btn_result_confirm
+    sleep 2000
+    iftap tap_empty_text3 4            # "Rewards" popup (daily rewards after the 2nd fight): tap to close
+      sleep 1500
+    endif
+    tapuntil 540 300 peak_refresh 10   # any other leftover popup, until the list is back
+  endrepeat
+  iftap tap_empty_text3 4              # the daily-rewards popup can show up late
+    sleep 1500
+  endif
+  home
+end
+
+# Used by the chapter runner. Select chapter 42 in the game once; it stays selected.
+task sacred_hall
+  daily
+  resume sacred_hall_screen sh   # already inside the Sacred Hall building
+  home
+  tap tab_gear                   # bottom menu
+  sleep 1500
+  tapxy 180 905                  # "Characters" sub-tab
+  sleep 1800
+  wait sacred_hall 5             # the "Sacred Hall" label confirms the Characters tab loaded
+  stopifnodot 115 558 90         # red dot on the Sacred Hall icon? if not, nothing to salvage today
+  tapxy 76 590                   # tap the Sacred Hall icon
+  sleep 2000
+  label sh
+  tapxy 318 2310                 # "Upgrade" bottom tab
+  sleep 1500
+  stopifnodot sacred_shard_exchange   # no red dot -> nothing to salvage
+  tap sacred_shard_exchange      # open "Shard Exchange"
+  sleep 1500
+  iftap salvage_all 3            # "Salvage All" (free: spare shards -> character shadows)
+    sleep 1500
+    tapxy 540 300                # close the result popup (harmless otherwise)
+    sleep 1200
+  endif
+  home
+end
+
+task ebonrot_after
+  # Run the run engine calls when an Ebonrot run ends on the "Victory" screen.
+  tap ebonrot_continue           # green "Continue" (this advances the selector to stage 6)
+  sleep 1800
+  tapxy 540 300                  # reward screen -> tap empty to close
+  sleep 1500
+  tapxy 210 1170                 # one left -> back to stage 5 (stay on the Ebonrot screen)
+  sleep 600
+end
+
+task ebonrot_run
+  # Start task for "playrun ebonrot": open Ebonrot, make sure we are on stage 5, press Solo.
+  resume ebonrot_title eb        # already on Ebonrot Front (looping) -> skip navigation + setstage
+  home
+  tap home_umbral                # (availability is checked by the 'ebonrot' task before this)
+  sleep 2500
+  tap umbral_ebonrot             # the "Ebonrot" node on the Umbral map
+  wait ebonrot_title 6           # "Ebonrot Front" screen
+  setstage 5 stg 250 1150 580 80 210 1170 860 1170   # first run only: read the stage, go to 5
+  label eb
+  sleep 400
+  tap ebonrot_solo               # "Solo Challenge" -> the run engine takes over
+end
+
+task ebonrot
+  daily
+  home
+  ifnot home_umbral 3            # no Umbral Tempest button = event not running this week -> skip
+    done
+  endif
+  repeat 40                      # run until the weekly cap stops going up (safety limit 40)
+    playrun ebonrot              # play Ebonrot stage 5 (Solo); ends back on the Ebonrot screen
+    stopifsame ebocap 290 296 520 54   # weekly-cap text unchanged since last run -> capped, stop
+  endrepeat
+  home
+end
+
+task mi_qr_test
+  # One-off helper: claim the 20K chest, then start a Quick Raid so you can screenshot it.
+  goto monster_invasion
+  tapxy 525 1575                 # 20K chest
+  sleep 1500
+  tapxy 540 300                  # close the reward popup
+  sleep 1200
+  tap mi_quick_raid              # blue Quick Raid
+  tap? seal_tip_quick_raid 3     # confirm the "Tip" popup (instant)
+  sleep 1500
+  tapxy 540 300                  # close the rewards
+end
+
+task mi_run
+  # Start task for "playrun monster_invasion": get there and press Start.
+  goto monster_invasion
+  tap mi_start                   # "Start" -> the run engine then picks skills and plays
+end
+
+task monster_invasion
+  daily
+  goto? monster_invasion         # Guild > Monster Invasion (skip if guild/menu unreachable)
+  playrun monster_invasion       # attack 1: must be a real run (Quick Raid is locked until you clear it once)
+  goto? monster_invasion         # the run ends back home; come back to claim and raid
+  # Claim the three reward chests (5000 / 20K / 100K); a tap does nothing if not yet earned
+  tapxy 245 1575
+  sleep 1200
+  tapxy 540 300
+  sleep 800
+  tapxy 525 1575
+  sleep 1200
+  tapxy 540 300
+  sleep 800
+  tapxy 810 1575
+  sleep 1200
+  tapxy 540 300
+  sleep 800
+  repeat 3                       # remaining daily challenges via Quick Raid (free; stops when none left)
+    iftap mi_quick_raid 2        # blue "Quick Raid" on the Monster Invasion screen
+      tap? seal_tip_quick_raid 3 # "Tip ... Are you sure?" -> yellow Quick Raid (instant, uses one challenge)
+      sleep 1500
+      tapxy 540 300              # close the instant rewards (harmless otherwise)
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
+task chapter_start
+  home                           # the home screen is the Campaign screen
+  ifsetting chapter_check on      # main account: never start anything but chapter 42
+    wait chapter_42_label|chapter_42_label_small 6
+  endif
+  tap btn_start_run
+  stopif energy_purchase_popup 2  # not enough energy: the game offers to buy -> skip the run
+end
+
+task chapter_after
+  sleep 1500                     # let the rewards finish appearing
+  tapxy 540 2200                 # "Tap empty area to close"
+  sleep 1500
+  home
+end
+
+task chapter_abort
+  tap? run_pause_button 3
+  tap? btn_quit_run 3
+  tap? btn_confirm 3
+  home
+end
