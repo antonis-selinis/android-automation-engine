@@ -19,7 +19,7 @@ screen events_arena      parent events          enter tap events_arena_tab      
 
 screen seal              parent events_challenge enter tap challenge_seal       marker seal_title
 screen gold_cave         parent events_dungeon  enter tap dungeon_gold_cave     marker gold_cave_title
-screen abyssal_tide      parent events_dungeon  enter tap dungeon_abyssal_tide  # marker: needs a screenshot of its screen
+screen abyssal_tide      parent events_dungeon  enter tap dungeon_abyssal_tide  marker abyssal_tide_title
 screen shackled_jungle   parent events_dungeon  enter tapxy 760 1150            marker jungle_title
 screen ruins             parent events_dungeon  enter tapxy 540 870             marker ruins_title
 screen ruins_pack        parent ruins           enter tap ruins_pack_btn        marker ruins_pack_title

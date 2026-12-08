@@ -15,6 +15,7 @@
 #   repeat N ... endrepeat   do the steps in between N times
 #   ifsetting KEY VALUE ... endif  do the steps in between only if bot.ini has KEY = VALUE
 #   ifnot NAME [sec] ... endif  do the steps in between only if NAME is NOT on screen
+#   if NAME [sec] ... endif     do the steps in between only if NAME IS on screen
 #   iftap NAME [sec] ... endif  tap NAME if it is there and do the steps in between;
 #                         if it is not there, skip them
 #   stopifzero X Y W H    read the number in that box (e.g. tickets left at the top);
@@ -178,10 +179,21 @@ task camp
       endrepeat
       repeat 3                       # send out new ones (free)
         iftap airship_plus 2         # green "+" on a free slot
-          tap airship_depart 4       # "Depart" (no popup after)
+          tap? airship_depart 4      # "Depart" (no popup after)
+          tap? airship_tip_thanks 1  # landed on Guild Airship instead: "Thanks" (gives no vouchers)
           sleep 1500
         endif
       endrepeat
+      tapxy 618 2350                 # bottom tab "Guild Airship": board the guild's ships too
+      sleep 1500
+      if guild_airship_title 3       # only when that tab really opened (its "+" looks the same)
+        repeat 4                     # one "+" per ship
+          iftap airship_plus 2       # green "+" = board this ship
+            tap? airship_tip_thanks 3  # "gift Trade Vouchers?" -> Thanks (never the green Tip)
+            sleep 1500
+          endif
+        endrepeat
+      endif
       tap? btn_back_arrow 3          # back to Camp
       sleep 1500
     endif
@@ -208,10 +220,21 @@ task camp
     endrepeat
     repeat 3                       # send out new ones (free)
       iftap airship_plus 2         # green "+" on a free slot
-        tap airship_depart 4       # "Depart" (no popup after)
+        tap? airship_depart 4      # "Depart" (no popup after)
+        tap? airship_tip_thanks 1  # landed on Guild Airship instead: "Thanks" (gives no vouchers)
         sleep 1500
       endif
     endrepeat
+    tapxy 618 2350                 # bottom tab "Guild Airship": board the guild's ships too
+    sleep 1500
+    if guild_airship_title 3       # only when that tab really opened (its "+" looks the same)
+      repeat 4                     # one "+" per ship
+        iftap airship_plus 2       # green "+" = board this ship
+          tap? airship_tip_thanks 3  # "gift Trade Vouchers?" -> Thanks (never the green Tip)
+          sleep 1500
+        endif
+      endrepeat
+    endif
     tap? btn_back_arrow 3          # back to Camp
     sleep 1500
   endif
@@ -480,14 +503,15 @@ end
 task seal
   resume seal_tip_quick_raid tip  # Quick Raid "Tip" popup already open
   goto seal                      # Events > Challenge > Seal, from wherever the game is
-  stopif dungeon_no_attempts 2
+  stopif dungeon_zero_left 2     # ": 0" of "Free chances left today: 0" (the whole line matched ": 2" too)
   label tip
   iftap seal_tip_quick_raid 1    # started on the Tip popup: confirm it first
     sleep 2500
     tapxy 540 300
     sleep 1200
   endif
-  repeat 3                       # use every free chance (a used-up one just does nothing)
+  repeat 3                       # use every free chance
+    stopif dungeon_zero_left 1     # out of free chances: never tap Quick Raid again (could cost gems)
     iftap btn_quick_raid|goldcave_quick_raid 3
       tap? seal_tip_quick_raid 3   # "Tip ... Continue?" popup -> yellow Quick Raid (free, uses a battle chance)
       sleep 2500
@@ -517,8 +541,9 @@ end
 
 task abyssal_tide
   goto abyssal_tide             # Events > Dungeon > Abyssal Tide, from wherever the game is
-  stopif dungeon_no_attempts 2
-  repeat 3                       # use every free chance (a used-up one just does nothing)
+  stopif dungeon_zero_left 2     # ": 0" of "Free chances left today: 0" (the whole line matched ": 2" too)
+  repeat 3                       # use every free chance
+    stopif dungeon_zero_left 1     # out of free chances: never tap Quick Raid again (could cost gems)
     iftap btn_quick_raid|goldcave_quick_raid 3
       sleep 2500
       tapxy 540 300              # close the rewards (empty top area, harmless otherwise)
@@ -530,8 +555,9 @@ end
 
 task gold_cave
   goto gold_cave
-  stopif dungeon_no_attempts 2
-  repeat 3                       # use every free chance (a used-up one just does nothing)
+  stopif dungeon_zero_left 2     # ": 0" of "Free chances left today: 0" (the whole line matched ": 2" too)
+  repeat 3                       # use every free chance
+    stopif dungeon_zero_left 1     # out of free chances: never tap Quick Raid again (could cost gems)
     iftap btn_quick_raid|goldcave_quick_raid 3
       sleep 2500
       tapxy 540 300              # close the rewards (empty top area, harmless otherwise)

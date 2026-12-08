@@ -354,7 +354,7 @@ TaskScript::Result TaskScript::runSteps(Bot& bot, const std::string& task, const
             size_t depth = 1, j = i + 1;
             for (; j < end; ++j) {
                 const std::string& c = steps[j].words[0];
-                if (c == "iftap" || c == "ifsetting" || c == "ifnot") ++depth;
+                if (c == "iftap" || c == "ifsetting" || c == "ifnot" || c == "if") ++depth;
                 else if (c == "endif" && --depth == 0) break;
             }
             if (j >= end) {
@@ -363,12 +363,29 @@ TaskScript::Result TaskScript::runSteps(Bot& bot, const std::string& task, const
             }
             if (bot.waitFor(w[1], argNum(w, 2, 2))) i = j;
             continue;
+        } else if (cmd == "if" && w.size() >= 2) {
+            // if NAME [sec] ... endif: run the block only when NAME IS on screen.
+            size_t depth = 1, j = i + 1;
+            for (; j < end; ++j) {
+                const std::string& c = steps[j].words[0];
+                if (c == "iftap" || c == "ifsetting" || c == "ifnot" || c == "if") ++depth;
+                else if (c == "endif" && --depth == 0) break;
+            }
+            if (j >= end) {
+                logx::error("if without endif in " + where);
+                return Result::Failed;
+            }
+            if (!bot.waitFor(w[1], argNum(w, 2, 2))) {
+                logx::info("  '" + w[1] + "' not there, skipping its steps");
+                i = j;
+            }
+            continue;
         } else if (cmd == "ifsetting" && w.size() >= 3) {
             // ifsetting KEY VALUE ... endif: run the block only when bot.ini has KEY = VALUE.
             size_t depth = 1, j = i + 1;
             for (; j < end; ++j) {
                 const std::string& c = steps[j].words[0];
-                if (c == "iftap" || c == "ifsetting" || c == "ifnot") ++depth;
+                if (c == "iftap" || c == "ifsetting" || c == "ifnot" || c == "if") ++depth;
                 else if (c == "endif" && --depth == 0) break;
             }
             if (j >= end) {
@@ -383,7 +400,7 @@ TaskScript::Result TaskScript::runSteps(Bot& bot, const std::string& task, const
             size_t depth = 1, j = i + 1;
             for (; j < end; ++j) {
                 const std::string& c = steps[j].words[0];
-                if (c == "iftap" || c == "ifsetting" || c == "ifnot") ++depth;
+                if (c == "iftap" || c == "ifsetting" || c == "ifnot" || c == "if") ++depth;
                 else if (c == "endif" && --depth == 0) break;
             }
             if (j >= end) {
