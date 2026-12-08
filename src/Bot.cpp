@@ -100,6 +100,13 @@ bool Bot::goHome() {
     for (int attempt = 0; attempt < attempts; ++attempt) {
         cv::Mat screen = grab();
         if (screen.empty()) { sleepMs(1500); continue; }
+        // "You have an unfinished battle, continue?" -> play it out (then the run's after-steps),
+        // instead of cancelling it. If that isn't possible, popup_close_templates taps Cancel.
+        if (onUnfinished_ && cfg_.boolean("resume_unfinished_battle", true) &&
+            findOn(screen, cfg_.str("unfinished_battle_marker", "unfinished_battle_text")).found) {
+            if (onUnfinished_()) { sleepMs(1000); continue; }
+            screen = grab();
+        }
         if (findOn(screen, cfg_.str("home_marker", "home_marker")).found) return true;
 
         bool closed = false;
@@ -125,8 +132,9 @@ bool Bot::goHome() {
         // the home screen opens Guild Community and gets the bot lost).
         if (closed) { sleepMs(cfg_.integer("home_settle_ms", 1300)); continue; }
 
-        if (attempt == 6 && !restarting_) {   // keep a picture of the unknown screen so it can be added later
-            std::string f = "screenshots/stuck_" + std::to_string(std::time(nullptr)) + ".png";
+        if (attempt == 6) {   // keep a picture of the unknown screen so it can be added later
+            std::string f = std::string("screenshots/stuck_") + (restarting_ ? "restart_" : "") +
+                            std::to_string(std::time(nullptr)) + ".png";
             cv::imwrite(f, screen);
             logx::warn("  home: unknown screen saved as " + f);
         }

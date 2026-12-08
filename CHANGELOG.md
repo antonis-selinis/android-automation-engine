@@ -26,6 +26,9 @@ Golden rule throughout: **never spend gems or buy anything** — only Free / Cla
 - Stage reader (`setstage`): reads the "Stage N" number and steps straight to the target
 - "Run until unchanged" (`stopifsame`): loop Ebonrot until the weekly cap stops rising
 - Robust "get home from any screen", wake screen, relaunch game if stuck
+- Failsafes: "Level Up (10/10)" skill screen recognised; frozen-screen watchdog inside runs
+  (run_stall_sec); stuck or crashed run -> restart the game, Confirm "unfinished battle",
+  continue the same run, then its after-steps and the rest of the task list
 - WPF UI (ui/a2bot_ui.ps1): Run-now per task, live log, screenshot button, All-chapter-runs
 
 ## Setup

@@ -1,7 +1,11 @@
 #include "ChapterRunner.hpp"
 #include "Log.hpp"
 
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+
 #include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <cstdlib>
 
@@ -10,6 +14,15 @@ using Clock = std::chrono::steady_clock;
 
 double secondsSince(Clock::time_point t) {
     return std::chrono::duration<double>(Clock::now() - t).count();
+}
+
+// Small grey thumbnail used to notice a frozen screen (a popup nobody recognises).
+cv::Mat thumb(const cv::Mat& screen) {
+    cv::Mat g, t;
+    if (screen.channels() == 1) g = screen;
+    else cv::cvtColor(screen, g, cv::COLOR_BGR2GRAY);
+    cv::resize(g, t, cv::Size(), 0.125, 0.125, cv::INTER_AREA);
+    return t;
 }
 }  // namespace
 
@@ -162,6 +175,86 @@ bool ChapterRunner::runOnce(const std::string& startTask,
                             const std::string& profile) {
     if (!start(startTask)) return false;
     logx::info("Run started (" + startTask + ")");
+    last_ = RunSpec{endOverride, openingWalkOverride, maxMinutesOverride, profile};
+    return play(last_, false);
+}
+
+bool ChapterRunner::waitInsideRun(double seconds) {
+    std::vector<std::string> markers = bot_.cfg().list("in_run_marker");
+    if (markers.empty()) markers.push_back("run_pause_button");
+    for (const auto& m : bot_.cfg().list("skill_screen_marker")) markers.push_back(m);
+    auto deadline = Clock::now() + std::chrono::milliseconds(static_cast<int>(seconds * 1000));
+    do {
+        if (!firstVisible(bot_.grab(), markers, nullptr).empty()) return true;
+        bot_.sleepMs(500);
+    } while (Clock::now() < deadline);
+    return false;
+}
+
+bool ChapterRunner::resumeUnfinished() {
+    if (inRun_) return false;   // the run loop handles its own recovery
+    const Config& cfg = bot_.cfg();
+    logx::warn("Unfinished battle found: continuing it" +
+               (last_.profile.empty() ? std::string() : " (" + last_.profile + ")"));
+    if (!bot_.waitAndTap(cfg.str("unfinished_battle_confirm", "unfinished_battle_confirm"), 3)) return false;
+    if (!waitInsideRun(cfg.number("resume_wait_sec", 40))) {
+        logx::warn("  the battle did not come back");
+        return false;
+    }
+    RunSpec spec = last_;
+    spec.openingWalk = 0;   // already past the start
+    return play(spec, true);
+}
+
+bool ChapterRunner::restartAndResume() {
+    const Config& cfg = bot_.cfg();
+    const std::string pkg = cfg.str("game_package");
+    if (pkg.empty()) return false;
+    logx::warn("  run: restarting the game to continue the battle");
+    bot_.wakeScreen();
+    bot_.adb().shell("am force-stop " + pkg);
+    bot_.sleepMs(2000);
+    bot_.adb().launchApp(pkg);
+
+    std::vector<std::string> markers = cfg.list("in_run_marker");
+    if (markers.empty()) markers.push_back("run_pause_button");
+    for (const auto& m : cfg.list("skill_screen_marker")) markers.push_back(m);
+    const std::string tip = cfg.str("unfinished_battle_marker", "unfinished_battle_text");
+    const std::string confirm = cfg.str("unfinished_battle_confirm", "unfinished_battle_confirm");
+
+    auto deadline = Clock::now() + std::chrono::seconds(cfg.integer("resume_wait_sec", 120));
+    int idle = 0;
+    while (Clock::now() < deadline) {
+        bot_.sleepMs(2000);
+        cv::Mat screen = bot_.grab();
+        if (screen.empty()) continue;
+        if (!firstVisible(screen, markers, nullptr).empty()) {
+            logx::info("  run: back in the battle");
+            return true;
+        }
+        Match m = bot_.findOn(screen, tip);
+        if (m.found) {
+            Match c = bot_.findOn(screen, confirm);
+            if (c.found) {
+                logx::info("  run: 'unfinished battle' -> Confirm");
+                bot_.tap(c.center);
+                idle = 0;
+                continue;
+            }
+        }
+        // Loading screen / login announcements: tap an empty spot now and then.
+        if (++idle % 3 == 0) bot_.tap(cv::Point(540, 300));
+    }
+    logx::warn("  run: could not get back into the battle");
+    return false;
+}
+
+bool ChapterRunner::play(const RunSpec& spec, bool resumed) {
+    struct Guard { bool& b; Guard(bool& x) : b(x) { b = true; } ~Guard() { b = false; } } guard(inRun_);
+    const std::vector<std::string>& endOverride = spec.end;
+    const int openingWalkOverride = spec.openingWalk;
+    const double maxMinutesOverride = spec.maxMinutes;
+    const std::string& profile = spec.profile;
 
     const Config& cfg = bot_.cfg();
     std::vector<std::string> skillMarkers = cfg.list("skill_screen_marker");
@@ -198,12 +291,88 @@ bool ChapterRunner::runOnce(const std::string& startTask,
 
     auto started = Clock::now();
     auto lastMove = Clock::now();
-    int skills = 0;
+    int skills = resumed ? 1 : 0;   // resumed: the opening ability is long done
+    int restarts = 0;
+    const int maxRestarts = cfg.integer("run_max_restarts", 2);
+    auto lastFgCheck = Clock::now();
+
+    // Stall watchdog: in a real fight the screen never stays still (enemies, arrows, walking).
+    // If it barely changes for run_stall_sec, an unknown popup is blocking the run (e.g. a
+    // skill screen whose title template didn't match). Escalate step by step to unblock it.
+    const double stallSec = cfg.number("run_stall_sec", 20);
+    const double stallDiff = cfg.number("run_stall_diff", 2.0);   // mean pixel change (0-255)
+    cv::Mat stallRef;
+    auto stallSince = Clock::now();
+    int stallLevel = 0;
 
     while (secondsSince(started) < maxMinutes * 60) {
         cv::Mat screen = bot_.grab();
         if (screen.empty()) { bot_.sleepMs(1000); continue; }
         cv::Point p;
+
+        // Game crashed or got closed mid-run? Reopen it and continue the battle.
+        if (secondsSince(lastFgCheck) >= 30) {
+            lastFgCheck = Clock::now();
+            if (!bot_.gameInForeground()) {
+                if (restarts < maxRestarts && cfg.boolean("resume_unfinished_battle", true)) {
+                    ++restarts;
+                    logx::warn("  run: Archero 2 is not on screen any more");
+                    if (restartAndResume()) { stallRef.release(); stallSince = Clock::now(); continue; }
+                }
+                break;
+            }
+        }
+
+        if (stallSec > 0) {
+            cv::Mat t = thumb(screen);
+            double diff = 255.0;
+            if (!stallRef.empty() && stallRef.size() == t.size()) {
+                cv::Mat d;
+                cv::absdiff(t, stallRef, d);
+                diff = cv::mean(d)[0];
+            }
+            if (diff > stallDiff) {   // screen moved: fresh reference
+                stallRef = t;
+                stallSince = Clock::now();
+                stallLevel = 0;
+            } else if (secondsSince(stallSince) >= stallSec) {
+                ++stallLevel;
+                if (stallLevel == 1) {
+                    std::string f = "screenshots/stall_" + std::to_string(std::time(nullptr)) + ".png";
+                    cv::imwrite(f, screen);
+                    logx::warn("  run: screen frozen for " + std::to_string(static_cast<int>(stallSec)) +
+                               "s (saved " + f + "), tapping the middle skill card");
+                    bot_.tap(cv::Point(cfg.integer("skill_fallback_x", 540), cfg.integer("skill_fallback_y", 1250)));
+                } else if (stallLevel == 2) {
+                    logx::warn("  run: still frozen, tapping the left card");
+                    auto l = cfg.list("fallback_angel_title");
+                    int x = 320, y = 1250;
+                    if (l.size() == 2) { try { x = std::stoi(l[0]); y = std::stoi(l[1]); } catch (...) {} }
+                    bot_.tap(cv::Point(x, y));
+                } else if (stallLevel == 3) {
+                    logx::warn("  run: still frozen, tapping an empty area");
+                    bot_.tap(cv::Point(cfg.integer("tap_anywhere_x", 540), cfg.integer("tap_anywhere_y", 2150)));
+                } else {
+                    if (restarts < maxRestarts && cfg.boolean("resume_unfinished_battle", true)) {
+                        ++restarts;
+                        logx::warn("  run: frozen and nothing helped (restart " + std::to_string(restarts) + "/" +
+                                   std::to_string(maxRestarts) + ")");
+                        if (restartAndResume()) {
+                            stallRef.release();
+                            stallSince = Clock::now();
+                            stallLevel = 0;
+                            lastMove = Clock::now();
+                            continue;
+                        }
+                    }
+                    logx::warn("  run: frozen and nothing helped, giving up on this run");
+                    break;
+                }
+                stallRef.release();   // judge the next stretch from scratch
+                stallSince = Clock::now();
+                continue;
+            }
+        }
 
         // 1. Result screen -> run is over.
         std::string end = firstVisible(screen, endTemplates, &p);
@@ -280,7 +449,7 @@ bool ChapterRunner::runOnce(const std::string& startTask,
         bot_.sleepMs(pollMs);
     }
 
-    logx::warn("Run took longer than chapter_max_minutes, aborting");
+    logx::warn("Run ended without a result screen (time limit or frozen screen), aborting");
     if (scripts_.has("chapter_abort")) scripts_.run(bot_, "chapter_abort");
     else bot_.goHome();
     return false;

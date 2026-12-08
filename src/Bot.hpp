@@ -3,6 +3,7 @@
 #include "Config.hpp"
 #include "Vision.hpp"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -33,10 +34,15 @@ public:
     void wakeScreen();
     bool ensureGameRunning();
 
+    // What to do when goHome meets the "unfinished battle, continue?" Tip
+    // (set in main: continue the battle with the run engine). Returns true if handled.
+    void setUnfinishedBattleHandler(std::function<bool()> h) { onUnfinished_ = std::move(h); }
+
 private:
     const Config& cfg_;
     Adb& adb_;
     Vision& vision_;
     int tapDelayMs_;
     bool restarting_ = false;
+    std::function<bool()> onUnfinished_;
 };

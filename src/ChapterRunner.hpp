@@ -29,8 +29,24 @@ public:
 
     int runsFinished() const { return finished_; }
 
+    // Called by Bot::goHome when the "unfinished battle, continue?" Tip is on screen
+    // (outside a run, e.g. after the game was restarted): taps Confirm and plays the
+    // battle out with the settings of the last run, then the usual after-run steps.
+    // Returns false when it can't (already inside a run, or the run didn't resume).
+    bool resumeUnfinished();
+
 private:
     struct MoveStep { int dx, dy, ms; };
+    struct RunSpec {                 // how the current/last run is played
+        std::vector<std::string> end;
+        int openingWalk = -1;
+        double maxMinutes = -1;
+        std::string profile;
+    };
+
+    bool play(const RunSpec& spec, bool resumed);   // the in-run loop, until a result screen
+    bool restartAndResume();                         // force-stop, relaunch, Confirm the Tip
+    bool waitInsideRun(double seconds);
 
     bool start(const std::string& startTask);
     void pickSkill(const cv::Mat& screen, const std::string& marker);
@@ -44,4 +60,6 @@ private:
     size_t patternPos_ = 0;
     int finished_ = 0;
     bool fastSkill_ = false;   // pick a skill instantly (no priority search) for this run
+    bool inRun_ = false;       // guards against resuming a battle from inside one
+    RunSpec last_;             // settings of the last started run (used to resume it)
 };
