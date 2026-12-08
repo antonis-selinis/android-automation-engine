@@ -405,6 +405,9 @@ $xaml = @'
                 <Button x:Name="BtnChapter" Style="{StaticResource SmallBtn}" Content="One chapter run" Margin="0,0,8,8"/>
                 <Button x:Name="BtnChapterAll" Style="{StaticResource SmallBtn}" Content="All chapter runs" Margin="0,0,8,8" ToolTip="Reads your energy, then plays chapter 42 as many times as it allows"/>
                 <Button x:Name="BtnShot" Style="{StaticResource SmallBtn}" Content="Screenshot" Margin="0,0,8,8"/>
+                <Button x:Name="BtnSelfTest" Style="{StaticResource SmallBtn}" Content="Self-test" Margin="0,0,8,8" ToolTip="Visits every screen and checks that the bot still recognises it (after a game update). Report: screenshots\selftest\report.txt"/>
+                <Button x:Name="BtnSelfFix" Style="{StaticResource SmallBtn}" Content="Self-test + fix" Margin="0,0,8,8" ToolTip="Same, and recrops the pictures a game update changed (old ones kept in templates\archero2\_old)"/>
+                <Button x:Name="BtnReport" Style="{StaticResource SmallBtn}" Content="Self-test report" Margin="0,0,8,8"/>
                 <Button x:Name="BtnFolder" Style="{StaticResource SmallBtn}" Content="Open folder" Margin="0,0,8,8"/>
                 <Button x:Name="BtnBuild" Style="{StaticResource SmallBtn}" Content="Rebuild bot" Margin="0,0,8,8"/>
               </WrapPanel>
@@ -603,7 +606,7 @@ $window = [Windows.Markup.XamlReader]::Parse($xaml)
 $ui = @{}
 foreach ($n in 'PhoneDot','PhoneText','BtnCheckPhone','NavDash','NavTasks','NavBattle','NavShop','NavSettings',
                'PageTitle','PageHint','SavedNote','BtnSave','PageDash','PageTasks','PageBattle','PageShop','PageSettings',
-               'StatusDot','StatusText','StatusSub','BtnStop','BtnStart','BtnChapter','BtnChapterAll','BtnShot','BtnFolder','BtnBuild',
+               'StatusDot','StatusText','StatusSub','BtnStop','BtnStart','BtnChapter','BtnChapterAll','BtnShot','BtnSelfTest','BtnSelfFix','BtnReport','BtnFolder','BtnBuild',
                'BtnClearLog','LogList','TaskList','SetEvery','SetRuns','SetMaxMin','SetHuntAfter','SetRevive',
                'DevilReject','DevilSign','SkillList','SkillUp','SkillDown','ShopList','ShopUp','ShopDown',
                'RarityHigh','RarityLow','SetHatchPause','SetAdb','SetDevice','SetInterval','SetThreshold','SetTapDelay','SetScreenOn') {
@@ -755,6 +758,8 @@ function Update-Status {
     $ui.BtnChapter.IsEnabled = -not $running
     $ui.BtnChapterAll.IsEnabled = -not $running
     $ui.BtnShot.IsEnabled = -not $running
+    $ui.BtnSelfTest.IsEnabled = -not $running
+    $ui.BtnSelfFix.IsEnabled = -not $running
 }
 
 # ---------------------------------------------------------------- phone check
@@ -860,6 +865,15 @@ $ui.BtnShot.Add_Click({
     $file = 'screenshots\' + $name + '.png'
     Start-BotProcess ('screenshot "' + $file + '"') 'Taking a screenshot'
     Add-Log (Get-Date -Format 'HH:mm:ss') ("Screenshot saved as " + $file) '#7BE495'
+})
+$ui.BtnSelfTest.Add_Click({ Start-BotProcess 'selftest' 'Self-test: checking every screen' })
+$ui.BtnSelfFix.Add_Click({
+    $r = [System.Windows.MessageBox]::Show("Run the self-test and recrop the pictures that changed?`nOld pictures are kept in templates\archero2\_old.", 'Self-test + fix', 'YesNo', 'Question')
+    if ($r -eq 'Yes') { Start-BotProcess 'selftest fix' 'Self-test: checking and fixing pictures' }
+})
+$ui.BtnReport.Add_Click({
+    $rep = Join-Path $Root 'screenshots\selftest\report.txt'
+    if (Test-Path $rep) { Start-Process notepad.exe $rep } else { Show-Error 'No report yet: run the self-test first.' }
 })
 $ui.BtnFolder.Add_Click({ Start-Process explorer.exe $Root })
 $ui.BtnBuild.Add_Click({

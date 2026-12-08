@@ -29,7 +29,12 @@ std::string Adb::run(const std::string& args, bool binary) {
     // cmd.exe strips the outer quotes of the whole line, so wrap it once more.
     cmd = "\"" + cmd + "\"";
 #endif
+#ifdef _WIN32
     FILE* pipe = POPEN(cmd.c_str(), binary ? "rb" : "r");
+#else
+    (void)binary;   // POSIX popen has no binary mode (and rejects "rb")
+    FILE* pipe = POPEN(cmd.c_str(), "r");
+#endif
     if (!pipe) {
         logx::error("Failed to run: " + cmd);
         return {};

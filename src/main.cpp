@@ -3,12 +3,14 @@
 #include "ChapterRunner.hpp"
 #include "Config.hpp"
 #include "Log.hpp"
+#include "SelfTest.hpp"
 #include "TaskScript.hpp"
 #include "Vision.hpp"
 
 #include <opencv2/imgcodecs.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -29,7 +31,11 @@ void usage() {
         "  chapters            read the energy, then play as many chapter runs as it allows\n"
         "  tasks               list the tasks found in tasks.txt\n"
         "  screenshot [FILE]   save a screenshot (default shot.png) to cut templates from\n"
-        "  find NAME           look for template NAME on screen, print score and position\n";
+        "  find NAME           look for template NAME on screen, print score and position\n"
+        "                      (NAME can be text:Some words to look for text with OCR)\n"
+        "  selftest [fix]      visit every screen of screens.txt and check its templates;\n"
+        "                      fix = recrop the ones a game update changed\n"
+        "  scan FILE [MIN]     score every template (and read the text) on a saved screenshot\n";
 }
 }  // namespace
 
@@ -81,12 +87,22 @@ int main(int argc, char** argv) {
     logx::setFile(cfg.str("log_file", "a2bot.log"));
     TaskScript::setStateFile(cfg.str("state_file", "a2bot_state.txt"));
     Adb adb(cfg.str("adb_path", "adb"), cfg.str("device"));
-    if (!adb.isConnected()) {
+    if (cmd != "scan" && !adb.isConnected()) {   // scan works on a saved screenshot
         logx::error("No device. Check USB debugging and run 'adb devices'.");
         return 1;
     }
 
     Vision vision(cfg.str("templates_dir", "templates/archero2"), cfg.number("match_threshold", 0.85));
+    {
+        // Other template sizes to try when the cropped size isn't found (game updates).
+        std::vector<double> scales;
+        for (const auto& s : cfg.list("match_scales")) {
+            try { scales.push_back(std::stod(s)); } catch (...) {}
+        }
+        if (cfg.str("match_scales").empty()) scales = {0.75, 0.8, 0.85, 0.9, 0.95, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35};
+        vision.setScales(scales);
+        if (!cfg.str("match_scales_skip").empty()) vision.setScaleSkip(cfg.list("match_scales_skip"));
+    }
     Bot bot(cfg, adb, vision);
 
     TaskScript scripts;
@@ -111,10 +127,15 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (cmd == "find" && args.size() > 1) {
-        Match m = vision.find(adb.screenshot(), args[1]);
+        Match m = bot.find(args[1]);
         std::cout << args[1] << ": " << (m.found ? "FOUND" : "not found") << "  score=" << m.score
-                  << "  at " << m.center.x << "," << m.center.y << "\n";
+                  << "  at " << m.center.x << "," << m.center.y;
+        if (std::abs(m.scale - 1.0) > 1e-3) std::cout << "  (size " << m.scale << "x)";
+        std::cout << "\n";
         return m.found ? 0 : 2;
+    }
+    if (cmd == "scan" && args.size() > 1) {
+        return scanImage(bot, args[1], args.size() > 2 ? std::atof(args[2].c_str()) : 0.7);
     }
     if (cmd == "tasks") {
         for (const auto& n : scripts.names()) std::cout << n << "\n";
@@ -167,6 +188,10 @@ int main(int argc, char** argv) {
                 else std::cout << "  '" << part << "' is not on the list\n";
             }
         }
+    }
+    if (cmd == "selftest") {
+        if (!bot.ensureGameRunning()) logx::warn("Archero 2 could not be opened / brought home");
+        return runSelfTest(bot, scripts, args.size() > 1 && args[1] == "fix");
     }
     if (cmd == "task" && args.size() > 1) {
         scripts.setIgnoreDaily(true);

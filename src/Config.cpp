@@ -14,10 +14,21 @@ std::string trim(const std::string& s) {
 }
 
 std::vector<std::string> splitWords(const std::string& s) {
+    // Whitespace-separated words; "double quotes" keep spaces inside one word
+    // (e.g. taptext "Quick Raid").
     std::vector<std::string> out;
-    std::istringstream is(s);
     std::string w;
-    while (is >> w) out.push_back(w);
+    bool quoted = false, any = false;
+    for (char c : s) {
+        if (c == '"') { quoted = !quoted; any = true; continue; }
+        if (!quoted && std::isspace(static_cast<unsigned char>(c))) {
+            if (any) { out.push_back(w); w.clear(); any = false; }
+            continue;
+        }
+        w += c;
+        any = true;
+    }
+    if (any) out.push_back(w);
     return out;
 }
 

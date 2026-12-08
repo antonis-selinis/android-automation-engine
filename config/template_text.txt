@@ -1,0 +1,14 @@
+# The text written on a template, so "a2bot selftest fix" can recrop a template that a
+# game update changed: it finds the text with OCR and crops around it.
+#   template_name = text on it
+# Only for templates that are mostly text (buttons, titles). Add your own.
+
+abyssal_tide_title = Abyssal Tide
+guild_airship_title = Guild Airship
+skill_levelup_title = Level Up
+skill_choose_title = Choose a new skill
+unfinished_battle_text = You have an unfinished battle
+unfinished_battle_cancel = Cancel
+unfinished_battle_confirm = Confirm
+airship_tip_text = To thank the Captain's escort
+airship_tip_thanks = Thanks

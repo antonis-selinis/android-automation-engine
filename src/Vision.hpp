@@ -9,6 +9,8 @@ struct Match {
     bool found = false;
     cv::Point center;   // centre of the match, in screen pixels
     double score = 0.0; // 0..1
+    double scale = 1.0; // size of the template that matched (1 = as cropped)
+    cv::Rect box;       // where it matched, in screen pixels
 };
 
 // Finds template images (PNG files cropped from your own screenshots) on screen.
@@ -17,7 +19,23 @@ public:
     Vision(std::string templateDir, double defaultThreshold);
 
     // threshold < 0 means "use the default threshold".
+    // If the template isn't found at its own size, the other sizes in setScales() are tried
+    // (a game update often just makes a button bigger or smaller); the size that worked
+    // is remembered for next time and logged once, so the template can be recropped.
     Match find(const cv::Mat& screen, const std::string& name, double threshold = -1.0);
+
+    // Sizes to try when the cropped size fails, e.g. {0.8, 0.9, 1.1, 1.25}. Empty = off.
+    void setScales(std::vector<double> scales) { scales_ = std::move(scales); }
+    // Templates whose name starts with one of these never try other sizes (digit sets).
+    void setScaleSkip(std::vector<std::string> prefixes) { scaleSkip_ = std::move(prefixes); }
+    // Turn the extra sizes off for a while (fast loops, e.g. during a battle).
+    void setMultiScale(bool on) { multiScale_ = on; }
+    bool multiScale() const { return multiScale_; }
+    // Size this template was last found at (1 if never found at another size).
+    double learnedScale(const std::string& name) const;
+    std::vector<std::string> templateNames() const;    // every .png in the folder
+    const std::string& dir() const { return dir_; }
+    void forget(const std::string& name);                // reload from disk next time
     bool hasTemplate(const std::string& name);
     cv::Size templateSize(const std::string& name);   // 0x0 if missing
 
@@ -46,6 +64,15 @@ public:
 
 private:
     const cv::Mat* load(const std::string& name);
+    const cv::Mat* scaled(const std::string& name, double scale);
+    Match matchAt(const cv::Mat& gray, const cv::Mat& tpl, double threshold) const;
+    bool scalable(const std::string& name, const cv::Mat& tpl) const;
+    std::vector<double> scales_;
+    std::vector<std::string> scaleSkip_{"num_"};
+    bool multiScale_ = true;
+    cv::Mat halfSrc_, half_;   // last screen (kept alive, so its pointer is a safe key) and its half-size copy
+    std::map<std::string, double> learned_;                       // name -> scale that worked
+    std::map<std::pair<std::string, int>, cv::Mat> scaledCache_;  // (name, scale*1000)
     static cv::Mat toGray(const cv::Mat& img);
 
     std::string dir_;

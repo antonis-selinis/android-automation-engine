@@ -29,8 +29,10 @@ Golden rule throughout: **never spend gems or buy anything** — only Free / Cla
 - Failsafes: "Level Up (10/10)" skill screen recognised; frozen-screen watchdog inside runs
   (run_stall_sec); stuck or crashed run -> restart the game, Confirm "unfinished battle",
   continue the same run, then its after-steps and the rest of the task list
+- Update-proofing: OCR (any template can be "text:..."), size-tolerant template matching,
+  "a2bot selftest [fix]" and "a2bot scan FILE"
 - WPF UI (ui/a2bot_ui.ps1): Run-now per task, live log, screenshot button, All-chapter-runs
 
 ## Setup
-See docs/SETUP.md. Needs Visual Studio (C++), CMake, OpenCV 4.4.0 at C:\opencv, and adb on PATH.
+See docs/SETUP.md. Needs Visual Studio (C++), CMake, OpenCV 5 at C:\opencv5, and adb on PATH.
 Build with build.bat; run via "A2Bot UI.bat".

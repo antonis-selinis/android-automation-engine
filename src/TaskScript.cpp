@@ -70,11 +70,20 @@ bool TaskScript::loadScreens(const std::string& path) {
         for (size_t i = 2; i < w.size(); ++i) {
             if (w[i] == "parent" && i + 1 < w.size()) sc.parent = w[++i];
             else if (w[i] == "marker" && i + 1 < w.size()) sc.marker = w[++i];
+            else if (w[i] == "check" && i + 1 < w.size()) {
+                std::string list = w[++i];
+                for (size_t a = 0, b; a <= list.size(); a = b + 1) {
+                    b = list.find(',', a);
+                    if (b == std::string::npos) b = list.size();
+                    if (b > a) sc.checks.push_back(list.substr(a, b - a));
+                }
+            }
             else if (w[i] == "enter" && i + 2 < w.size()) {
                 if (w[i + 1] == "tapxy" && i + 3 < w.size()) { sc.enter = {"tapxy", w[i + 2], w[i + 3]}; i += 3; }
                 else { sc.enter = {w[i + 1], w[i + 2]}; i += 2; }
             }
         }
+        if (!screens_.count(sc.name)) screenOrder_.push_back(sc.name);
         screens_[sc.name] = sc;
     }
     logx::info("Screen map: " + std::to_string(screens_.size()) + " screens");
@@ -100,6 +109,15 @@ bool TaskScript::enterScreen(Bot& bot, const Screen& sc) const {
         return false;
     }
     return true;
+}
+
+std::vector<TaskScript::ScreenInfo> TaskScript::screenList() const {
+    std::vector<ScreenInfo> out;
+    for (const auto& n : screenOrder_) {
+        const Screen& sc = screens_.at(n);
+        out.push_back({sc.name, sc.marker, sc.checks});
+    }
+    return out;
 }
 
 bool TaskScript::gotoScreen(Bot& bot, const std::string& target) const {

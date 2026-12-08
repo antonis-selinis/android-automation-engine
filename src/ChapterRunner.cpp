@@ -293,6 +293,13 @@ bool ChapterRunner::restartAndResume() {
 
 bool ChapterRunner::play(const RunSpec& spec, bool resumed) {
     struct Guard { bool& b; Guard(bool& x) : b(x) { b = true; } ~Guard() { b = false; } } guard(inRun_);
+    // Trying other template sizes costs time on every miss; a battle checks many templates
+    // several times a second, so it only uses the size each template was last found at.
+    struct ScaleGuard {
+        Vision& v; bool was;
+        ScaleGuard(Vision& vv, bool on) : v(vv), was(vv.multiScale()) { v.setMultiScale(on); }
+        ~ScaleGuard() { v.setMultiScale(was); }
+    } scaleGuard(bot_.vision(), bot_.cfg().boolean("match_scales_in_run", false));
     const std::vector<std::string>& endOverride = spec.end;
     const int openingWalkOverride = spec.openingWalk;
     const double maxMinutesOverride = spec.maxMinutes;

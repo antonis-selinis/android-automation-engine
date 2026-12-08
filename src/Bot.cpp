@@ -2,18 +2,79 @@
 #include <ctime>
 #include "Bot.hpp"
 #include "Log.hpp"
+#ifdef A2BOT_WITH_OCR
+#include "ocrcpp/ocr.hpp"
+#endif
 #include <opencv2/imgcodecs.hpp>
 
 #include <chrono>
 #include <thread>
 
+struct Bot::OcrState {
+#ifdef A2BOT_WITH_OCR
+    std::unique_ptr<ocrcpp::Ocr> engine;
+#endif
+    bool tried = false, ok = false;
+    cv::Mat lastScreen;            // keeps the last screenshot alive, so its pointer is a safe key
+    std::vector<TextHit> lastLines;
+};
+
 Bot::Bot(const Config& cfg, Adb& adb, Vision& vision)
     : cfg_(cfg), adb_(adb), vision_(vision),
-      tapDelayMs_(cfg.integer("tap_delay_ms", 900)) {}
+      tapDelayMs_(cfg.integer("tap_delay_ms", 900)), ocr_(std::make_unique<OcrState>()) {}
+
+Bot::~Bot() = default;
 
 cv::Mat Bot::grab() { return adb_.screenshot(); }
 
+bool Bot::ocrAvailable() {
+    if (ocr_->tried) return ocr_->ok;
+    ocr_->tried = true;
+#ifdef A2BOT_WITH_OCR
+    const std::string dir = cfg_.str("ocr_models", "ocr_models");
+    ocr_->engine = std::make_unique<ocrcpp::Ocr>(dir);
+    ocr_->ok = ocr_->engine->ok();
+    if (ocr_->ok) logx::info("OCR ready (models: " + dir + ")");
+    else logx::warn("OCR not available: " + ocr_->engine->error());
+#else
+    logx::warn("OCR not available: the bot was built without ocr-cpp");
+#endif
+    return ocr_->ok;
+}
+
+std::vector<TextHit> Bot::readText(const cv::Mat& screen) {
+    if (screen.empty() || !ocrAvailable()) return {};
+    if (screen.data == ocr_->lastScreen.data) return ocr_->lastLines;
+    std::vector<TextHit> out;
+#ifdef A2BOT_WITH_OCR
+    for (const auto& l : ocr_->engine->read(screen)) out.push_back({l.box, l.text, l.confidence});
+#endif
+    ocr_->lastScreen = screen;
+    ocr_->lastLines = out;
+    return out;
+}
+
+Match Bot::findText(const cv::Mat& screen, const std::string& text) {
+    Match m;
+#ifdef A2BOT_WITH_OCR
+    std::vector<ocrcpp::TextLine> lines;
+    for (const auto& h : readText(screen)) lines.push_back({h.box, h.text, h.confidence});
+    if (auto hit = ocrcpp::Ocr::find(lines, text)) {
+        m.found = true;
+        m.score = hit->confidence;
+        m.box = hit->box;
+        m.center = cv::Point(hit->box.x + hit->box.width / 2, hit->box.y + hit->box.height / 2);
+    }
+#else
+    (void)screen; (void)text;
+    ocrAvailable();   // logs once why there is no OCR
+#endif
+    return m;
+}
+
 Match Bot::findOn(const cv::Mat& screen, const std::string& tpl) {
+    // "text:Quick Raid" = find those words with OCR.
+    if (tpl.rfind("text:", 0) == 0 && tpl.find('|') == std::string::npos) return findText(screen, tpl.substr(5));
     // "a|b" = whichever of the images is on screen (e.g. two animation frames).
     size_t bar = tpl.find('|');
     if (bar == std::string::npos) return vision_.find(screen, tpl);
@@ -22,7 +83,8 @@ Match Bot::findOn(const cv::Mat& screen, const std::string& tpl) {
     while (start <= tpl.size()) {
         size_t end = tpl.find('|', start);
         if (end == std::string::npos) end = tpl.size();
-        Match m = vision_.find(screen, tpl.substr(start, end - start));
+        const std::string part = tpl.substr(start, end - start);
+        Match m = part.rfind("text:", 0) == 0 ? findText(screen, part.substr(5)) : vision_.find(screen, part);
         if (m.found) return m;
         if (m.score > best.score) best = m;
         start = end + 1;

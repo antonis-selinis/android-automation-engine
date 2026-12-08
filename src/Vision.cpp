@@ -5,6 +5,8 @@
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <iterator>
 #include <cstdlib>
 
 Vision::Vision(std::string templateDir, double defaultThreshold)
@@ -69,22 +71,114 @@ bool Vision::hasBadge(const cv::Mat& screen, cv::Rect roi) {
     return false;
 }
 
-Match Vision::find(const cv::Mat& screen, const std::string& name, double threshold) {
+Match Vision::matchAt(const cv::Mat& gray, const cv::Mat& tpl, double threshold) const {
     Match m;
-    if (screen.empty()) return m;
-    const cv::Mat* tpl = load(name);
-    if (!tpl || tpl->cols > screen.cols || tpl->rows > screen.rows) return m;
-
-    cv::Mat gray = toGray(screen);
+    if (tpl.empty() || tpl.cols > gray.cols || tpl.rows > gray.rows) return m;
     cv::Mat result;
-    cv::matchTemplate(gray, *tpl, result, cv::TM_CCOEFF_NORMED);
+    cv::matchTemplate(gray, tpl, result, cv::TM_CCOEFF_NORMED);
     double minVal, maxVal;
     cv::Point minLoc, maxLoc;
     cv::minMaxLoc(result, &minVal, &maxVal, &minLoc, &maxLoc);
-
     m.score = maxVal;
-    m.center = cv::Point(maxLoc.x + tpl->cols / 2, maxLoc.y + tpl->rows / 2);
-    m.found = maxVal >= (threshold < 0 ? threshold_ : threshold) && sameBrightness(gray, maxLoc, *tpl);
+    m.box = cv::Rect(maxLoc, tpl.size());
+    m.center = cv::Point(maxLoc.x + tpl.cols / 2, maxLoc.y + tpl.rows / 2);
+    m.found = maxVal >= threshold && sameBrightness(gray, maxLoc, tpl);
+    return m;
+}
+
+const cv::Mat* Vision::scaled(const std::string& name, double scale) {
+    const cv::Mat* tpl = load(name);
+    if (!tpl) return nullptr;
+    if (std::abs(scale - 1.0) < 1e-3) return tpl;
+    auto key = std::make_pair(name, static_cast<int>(std::lround(scale * 1000)));
+    auto it = scaledCache_.find(key);
+    if (it != scaledCache_.end()) return &it->second;
+    cv::Mat out;
+    cv::Size sz(std::max(1, static_cast<int>(std::lround(tpl->cols * scale))),
+                std::max(1, static_cast<int>(std::lround(tpl->rows * scale))));
+    cv::resize(*tpl, out, sz, 0, 0, scale < 1.0 ? cv::INTER_AREA : cv::INTER_LINEAR);
+    return &(scaledCache_[key] = out);
+}
+
+double Vision::learnedScale(const std::string& name) const {
+    auto it = learned_.find(name);
+    return it == learned_.end() ? 1.0 : it->second;
+}
+
+void Vision::forget(const std::string& name) {
+    cache_.erase(name);
+    missing_.erase(name);
+    learned_.erase(name);
+    for (auto it = scaledCache_.begin(); it != scaledCache_.end();)
+        it = it->first.first == name ? scaledCache_.erase(it) : std::next(it);
+}
+
+std::vector<std::string> Vision::templateNames() const {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(dir_, ec))
+        if (e.is_regular_file() && e.path().extension() == ".png") out.push_back(e.path().stem().string());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool Vision::scalable(const std::string& name, const cv::Mat& tpl) const {
+    for (const auto& p : scaleSkip_)
+        if (!p.empty() && name.rfind(p, 0) == 0) return false;
+    return std::min(tpl.cols, tpl.rows) >= 30 && tpl.cols * tpl.rows >= 2500;
+}
+
+Match Vision::find(const cv::Mat& screen, const std::string& name, double threshold) {
+    Match m;
+    if (screen.empty()) return m;
+    const double th = threshold < 0 ? threshold_ : threshold;
+    cv::Mat gray = toGray(screen);
+
+    // 1. The size it was last found at (normally the cropped size).
+    const double first = learnedScale(name);
+    const cv::Mat* tpl = scaled(name, first);
+    if (!tpl) return m;
+    m = matchAt(gray, *tpl, th);
+    m.scale = first;
+    if (m.found || !multiScale_ || scales_.empty()) return m;
+
+    // 2. Other sizes. Small templates (digits, tiny icons) are skipped: at other sizes
+    //    they "match" random spots. First every size on a half-size screen (4x less work),
+    //    then only the most promising size at full resolution.
+    if (!scalable(name, *load(name))) return m;
+    if (screen.data != halfSrc_.data) {
+        halfSrc_ = screen;
+        cv::resize(gray, half_, cv::Size(), 0.5, 0.5, cv::INTER_AREA);
+    }
+    std::vector<double> tryScales = scales_;
+    if (std::abs(first - 1.0) > 1e-3) tryScales.insert(tryScales.begin(), 1.0);
+    double bestCoarse = -1, bestScale = 0;
+    for (double sc : tryScales) {
+        if (std::abs(sc - first) < 1e-3) continue;
+        const cv::Mat* t = scaled(name, sc * 0.5);
+        if (!t || t->cols < 8 || t->rows < 8) continue;
+        Match c = matchAt(half_, *t, th);
+        if (c.score > bestCoarse) { bestCoarse = c.score; bestScale = sc; }
+    }
+    if (bestScale > 0 && bestCoarse >= th - 0.15) {
+        // Text templates only match within a few percent of the right size: refine around
+        // the best coarse size at full resolution.
+        for (double d : {0.0, -0.025, 0.025, -0.012, 0.012, -0.037, 0.037}) {
+            const double sc = std::round((bestScale + d) * 1000) / 1000;
+            const cv::Mat* t = scaled(name, sc);
+            if (!t) continue;
+            Match s = matchAt(gray, *t, th);
+            s.scale = sc;
+            if ((s.found && !m.found) || (s.found == m.found && s.score > m.score)) m = s;
+            if (m.found && m.score > 0.97) break;
+        }
+    }
+    if (m.found && std::abs(m.scale - first) > 1e-3) {
+        learned_[name] = m.scale;
+        if (std::abs(m.scale - 1.0) > 1e-3)
+            logx::warn("Template '" + name + "' only matches at " + std::to_string(m.scale).substr(0, 4) +
+                       "x its size (game update?): recrop it, e.g. with 'a2bot selftest fix'");
+    }
     return m;
 }
 
@@ -99,7 +193,7 @@ std::vector<Match> Vision::findAll(const cv::Mat& screen, const std::string& nam
                                    double threshold, int maxResults) {
     std::vector<Match> out;
     if (screen.empty()) return out;
-    const cv::Mat* tpl = load(name);
+    const cv::Mat* tpl = scaled(name, learnedScale(name));   // a size learned by find()
     if (!tpl || tpl->cols > screen.cols || tpl->rows > screen.rows) return out;
     const double th = threshold < 0 ? threshold_ : threshold;
 
@@ -116,6 +210,8 @@ std::vector<Match> Vision::findAll(const cv::Mat& screen, const std::string& nam
             m.found = true;
             m.score = maxVal;
             m.center = cv::Point(maxLoc.x + tpl->cols / 2, maxLoc.y + tpl->rows / 2);
+            m.box = cv::Rect(maxLoc, tpl->size());
+            m.scale = learnedScale(name);
             out.push_back(m);
         }
         // Blank this area so the next search finds a different spot.

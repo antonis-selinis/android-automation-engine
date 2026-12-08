@@ -3,9 +3,11 @@
 # finds the deepest screen on the way that is already showing (or a button into
 # one, like the bottom-menu tabs), and only does the remaining steps.
 #
-#   screen NAME  parent PARENT  enter tap TEMPLATE | enter tapxy X Y  marker TEMPLATE[|TEMPLATE...]
+#   screen NAME  parent PARENT  enter tap TEMPLATE | enter tapxy X Y  marker TEMPLATE[|TEMPLATE...]  [check T1,T2]
 #
 # marker = a picture that is only on that screen (how the bot recognises it).
+# check  = more pictures that should be on that screen; "a2bot selftest" tests them too.
+# Any picture can also be "text:Some words" (OCR), in quotes if it has spaces.
 # A screen without a marker still works for "goto", but can't be recognised as a
 # starting point. To add a new mode later: one line here, then "goto NAME" in its task.
 
@@ -19,7 +21,7 @@ screen events_arena      parent events          enter tap events_arena_tab      
 
 screen seal              parent events_challenge enter tap challenge_seal       marker seal_title
 screen gold_cave         parent events_dungeon  enter tap dungeon_gold_cave     marker gold_cave_title
-screen abyssal_tide      parent events_dungeon  enter tap dungeon_abyssal_tide  marker abyssal_tide_title
+screen abyssal_tide      parent events_dungeon  enter tap dungeon_abyssal_tide  marker abyssal_tide_title  check btn_quick_raid,btn_back_arrow
 screen shackled_jungle   parent events_dungeon  enter tapxy 760 1150            marker jungle_title
 screen ruins             parent events_dungeon  enter tapxy 540 870             marker ruins_title
 screen ruins_pack        parent ruins           enter tap ruins_pack_btn        marker ruins_pack_title

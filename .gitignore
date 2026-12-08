@@ -4,3 +4,5 @@ a2bot_state*.txt
 build_log.txt
 screenshots/
 shot*.png
+ocr_models/
+external/

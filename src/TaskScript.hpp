@@ -30,6 +30,10 @@ public:
     // the way that is already showing (or a visible shortcut button), then walks down.
     bool gotoScreen(Bot& bot, const std::string& target) const;
 
+    // For the self-test: screens in screens.txt order, with what should be on each.
+    struct ScreenInfo { std::string name, marker; std::vector<std::string> checks; };
+    std::vector<ScreenInfo> screenList() const;
+
 private:
     struct Step {
         int line = 0;
@@ -41,7 +45,9 @@ private:
     struct Screen {
         std::string name, parent, marker;
         std::vector<std::string> enter;   // "tap TPL" or "tapxy X Y"
+        std::vector<std::string> checks;  // "check a,b": more templates on this screen (self-test)
     };
+    std::vector<std::string> screenOrder_;
     bool enterScreen(Bot& bot, const Screen& sc) const;
     std::map<std::string, Screen> screens_;
     mutable std::map<std::string, cv::Mat> lastCrops_;   // for the "stopifsame" command

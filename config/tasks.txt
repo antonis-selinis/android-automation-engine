@@ -2,6 +2,9 @@
 #
 #   home                  go back to the home screen
 #   (NAME can be "a|b": whichever of the two images is on screen)
+#   (NAME can be "text:Some words": find those words on screen with OCR instead of a
+#    picture, e.g. tap "text:Quick Raid". Use "double quotes" when there are spaces.
+#    Case, spaces and punctuation are ignored. Needs the bot built with OCR.)
 #   tap   NAME [sec]      wait for NAME and tap it; task FAILS if not found (default 6 s)
 #   tap?  NAME [sec]      same, but optional (default 3 s)
 #   wait  NAME [sec]      wait until NAME is visible; fails if not
@@ -503,7 +506,7 @@ end
 task seal
   resume seal_tip_quick_raid tip  # Quick Raid "Tip" popup already open
   goto seal                      # Events > Challenge > Seal, from wherever the game is
-  stopif dungeon_zero_left 2     # ": 0" of "Free chances left today: 0" (the whole line matched ": 2" too)
+  stopif "dungeon_zero_left|text:left today: 0" 2   # picture of ": 0", or the text read by OCR
   label tip
   iftap seal_tip_quick_raid 1    # started on the Tip popup: confirm it first
     sleep 2500
@@ -511,7 +514,7 @@ task seal
     sleep 1200
   endif
   repeat 3                       # use every free chance
-    stopif dungeon_zero_left 1     # out of free chances: never tap Quick Raid again (could cost gems)
+    stopif "dungeon_zero_left|text:left today: 0" 1   # out of free chances: never tap Quick Raid again (could cost gems)
     iftap btn_quick_raid|goldcave_quick_raid 3
       tap? seal_tip_quick_raid 3   # "Tip ... Continue?" popup -> yellow Quick Raid (free, uses a battle chance)
       sleep 2500
@@ -541,9 +544,9 @@ end
 
 task abyssal_tide
   goto abyssal_tide             # Events > Dungeon > Abyssal Tide, from wherever the game is
-  stopif dungeon_zero_left 2     # ": 0" of "Free chances left today: 0" (the whole line matched ": 2" too)
+  stopif "dungeon_zero_left|text:left today: 0" 2   # picture of ": 0", or the text read by OCR
   repeat 3                       # use every free chance
-    stopif dungeon_zero_left 1     # out of free chances: never tap Quick Raid again (could cost gems)
+    stopif "dungeon_zero_left|text:left today: 0" 1   # out of free chances: never tap Quick Raid again (could cost gems)
     iftap btn_quick_raid|goldcave_quick_raid 3
       sleep 2500
       tapxy 540 300              # close the rewards (empty top area, harmless otherwise)
@@ -555,9 +558,9 @@ end
 
 task gold_cave
   goto gold_cave
-  stopif dungeon_zero_left 2     # ": 0" of "Free chances left today: 0" (the whole line matched ": 2" too)
+  stopif "dungeon_zero_left|text:left today: 0" 2   # picture of ": 0", or the text read by OCR
   repeat 3                       # use every free chance
-    stopif dungeon_zero_left 1     # out of free chances: never tap Quick Raid again (could cost gems)
+    stopif "dungeon_zero_left|text:left today: 0" 1   # out of free chances: never tap Quick Raid again (could cost gems)
     iftap btn_quick_raid|goldcave_quick_raid 3
       sleep 2500
       tapxy 540 300              # close the rewards (empty top area, harmless otherwise)
