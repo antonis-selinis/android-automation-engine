@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <ctime>
+#include <fstream>
 #include <cstdio>
 #include <cstdlib>
 
@@ -159,14 +160,43 @@ void ChapterRunner::moveStep() {
         bot_.adb().swipe(jx, jy, ex, ey, burst);
 }
 
-bool ChapterRunner::runProfile(const std::string& name) {
+ChapterRunner::RunSpec ChapterRunner::specFor(const std::string& name) const {
+    RunSpec r;
+    r.profile = name;
+    if (name.empty()) return r;   // chapter run: the defaults
     const Config& cfg = bot_.cfg();
-    std::string startTask = cfg.str(name + "_start_task", name + "_run");
-    std::vector<std::string> end = cfg.list(name + "_run_end");
-    int ow = cfg.integer(name + "_opening_walk_ms", 0);          // other modes: no walk to a wheel
-    double mm = cfg.number(name + "_max_minutes", 8);            // safety limit
+    r.end = cfg.list(name + "_run_end");
+    r.openingWalk = cfg.integer(name + "_opening_walk_ms", 0);   // other modes: no walk to a wheel
+    r.maxMinutes = cfg.number(name + "_max_minutes", 8);         // safety limit
+    return r;
+}
+
+// The run type is kept in a small file, so a battle can be continued with the right
+// settings even after the bot itself was restarted (a2bot_state.txt -> a2bot_state_lastrun.txt).
+std::string ChapterRunner::lastRunFile() const {
+    std::string f = bot_.cfg().str("state_file", "a2bot_state.txt");
+    size_t dot = f.rfind(".txt");
+    return dot == std::string::npos ? f + "_lastrun" : f.substr(0, dot) + "_lastrun.txt";
+}
+
+void ChapterRunner::rememberRun(const std::string& profile) {
+    std::ofstream out(lastRunFile(), std::ios::trunc);
+    out << (profile.empty() ? "chapter" : profile) << "\n";
+}
+
+std::string ChapterRunner::recallRun() const {
+    std::ifstream in(lastRunFile());
+    std::string p;
+    std::getline(in, p);
+    p = trim(p);
+    return p == "chapter" ? "" : p;
+}
+
+bool ChapterRunner::runProfile(const std::string& name) {
+    std::string startTask = bot_.cfg().str(name + "_start_task", name + "_run");
     logx::info("playrun '" + name + "' (start task: " + startTask + ")");
-    return runOnce(startTask, end, ow, mm, name);
+    RunSpec r = specFor(name);
+    return runOnce(startTask, r.end, r.openingWalk, r.maxMinutes, name);
 }
 
 bool ChapterRunner::runOnce(const std::string& startTask,
@@ -176,6 +206,8 @@ bool ChapterRunner::runOnce(const std::string& startTask,
     if (!start(startTask)) return false;
     logx::info("Run started (" + startTask + ")");
     last_ = RunSpec{endOverride, openingWalkOverride, maxMinutesOverride, profile};
+    haveLast_ = true;
+    rememberRun(profile);
     return play(last_, false);
 }
 
@@ -191,19 +223,29 @@ bool ChapterRunner::waitInsideRun(double seconds) {
     return false;
 }
 
-bool ChapterRunner::resumeUnfinished() {
+bool ChapterRunner::resumeUnfinished(bool tapConfirm) {
     if (inRun_) return false;   // the run loop handles its own recovery
     const Config& cfg = bot_.cfg();
-    logx::warn("Unfinished battle found: continuing it" +
-               (last_.profile.empty() ? std::string() : " (" + last_.profile + ")"));
-    if (!bot_.waitAndTap(cfg.str("unfinished_battle_confirm", "unfinished_battle_confirm"), 3)) return false;
-    if (!waitInsideRun(cfg.number("resume_wait_sec", 40))) {
-        logx::warn("  the battle did not come back");
-        return false;
+    if (!haveLast_) { last_ = specFor(recallRun()); haveLast_ = true; }   // bot was restarted
+    const std::string what = last_.profile.empty() ? std::string("chapter") : last_.profile;
+    if (tapConfirm) {
+        logx::warn("Unfinished battle found: continuing it (" + what + ")");
+        if (!bot_.waitAndTap(cfg.str("unfinished_battle_confirm", "unfinished_battle_confirm"), 3)) return false;
+        if (!waitInsideRun(cfg.number("resume_wait_sec", 40))) {
+            logx::warn("  the battle did not come back");
+            return false;
+        }
+    } else {
+        logx::warn("A battle is going on: playing it out (" + what + ")");
     }
     RunSpec spec = last_;
     spec.openingWalk = 0;   // already past the start
-    return play(spec, true);
+    bool ok = play(spec, true);
+    // The task that started this run was cut short, so its steps after the run never ran.
+    // "<profile>_resumed" in tasks.txt (e.g. monster_invasion_resumed) does them now.
+    const std::string rest = (spec.profile.empty() ? std::string("chapter") : spec.profile) + "_resumed";
+    if (ok && scripts_.has(rest)) scripts_.run(bot_, rest);
+    return ok;
 }
 
 bool ChapterRunner::restartAndResume() {
@@ -292,6 +334,12 @@ bool ChapterRunner::play(const RunSpec& spec, bool resumed) {
     auto started = Clock::now();
     auto lastMove = Clock::now();
     int skills = resumed ? 1 : 0;   // resumed: the opening ability is long done
+    // Some modes hand out a batch of skills first (Monster Invasion: 10 in a row).
+    // Don't walk until they are picked; if no skill screen shows for a while, walk anyway.
+    const int skillsBeforeMove = cfg.integer(pkey("skills_before_move"), 0);
+    const double skillsWaitSec = cfg.number(pkey("skills_before_move_timeout"), 8);
+    int picked = 0;
+    auto lastSkillScreen = Clock::now();
     int restarts = 0;
     const int maxRestarts = cfg.integer("run_max_restarts", 2);
     auto lastFgCheck = Clock::now();
@@ -404,6 +452,10 @@ bool ChapterRunner::play(const RunSpec& spec, bool resumed) {
         if (!skillScreen.empty()) {
             pickSkill(screen, skillScreen);
             ++skills;
+            ++picked;
+            lastSkillScreen = Clock::now();
+            if (skillsBeforeMove > 0 && picked == skillsBeforeMove)
+                logx::info("  " + std::to_string(picked) + " skills picked: moving from now on");
             if (skills == 1 && openingWalkMs > 0) {
                 // After the opening ability, walk straight up to the lucky wheel.
                 bot_.sleepMs(800);
@@ -436,7 +488,8 @@ bool ChapterRunner::play(const RunSpec& spec, bool resumed) {
         }
 
         // 5. Normal combat: walk now and then; optionally tap a skill button to clear faster.
-        if (!firstVisible(screen, inRunMarkers, nullptr).empty()) {
+        const bool mayMove = picked >= skillsBeforeMove || secondsSince(lastSkillScreen) >= skillsWaitSec;
+        if (mayMove && !firstVisible(screen, inRunMarkers, nullptr).empty()) {
             if (secondsSince(lastMove) >= moveEvery) {
                 moveStep();
                 lastMove = Clock::now();

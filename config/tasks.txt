@@ -703,6 +703,34 @@ task monster_invasion
   home
 end
 
+task monster_invasion_resumed
+  # Runs after a Monster Invasion battle that was continued after a restart
+  # ("unfinished battle" Tip): the rest of monster_invasion (chests + Quick Raids).
+  goto? monster_invasion         # the run ends back home; come back to claim and raid
+  # Claim the three reward chests (5000 / 20K / 100K); a tap does nothing if not yet earned
+  tapxy 245 1575
+  sleep 1200
+  tapxy 540 300
+  sleep 800
+  tapxy 525 1575
+  sleep 1200
+  tapxy 540 300
+  sleep 800
+  tapxy 810 1575
+  sleep 1200
+  tapxy 540 300
+  sleep 800
+  repeat 3                       # remaining daily challenges via Quick Raid (free; stops when none left)
+    iftap mi_quick_raid 2        # blue "Quick Raid" on the Monster Invasion screen
+      tap? seal_tip_quick_raid 3 # "Tip ... Are you sure?" -> yellow Quick Raid (instant, uses one challenge)
+      sleep 1500
+      tapxy 540 300              # close the instant rewards (harmless otherwise)
+      sleep 1200
+    endif
+  endrepeat
+  home
+end
+
 task chapter_start
   home                           # the home screen is the Campaign screen
   ifsetting chapter_check on      # main account: never start anything but chapter 42

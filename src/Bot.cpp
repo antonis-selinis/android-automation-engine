@@ -102,10 +102,16 @@ bool Bot::goHome() {
         if (screen.empty()) { sleepMs(1500); continue; }
         // "You have an unfinished battle, continue?" -> play it out (then the run's after-steps),
         // instead of cancelling it. If that isn't possible, popup_close_templates taps Cancel.
-        if (onUnfinished_ && cfg_.boolean("resume_unfinished_battle", true) &&
-            findOn(screen, cfg_.str("unfinished_battle_marker", "unfinished_battle_text")).found) {
-            if (onUnfinished_()) { sleepMs(1000); continue; }
-            screen = grab();
+        if (onUnfinished_ && cfg_.boolean("resume_unfinished_battle", true)) {
+            bool tip = findOn(screen, cfg_.str("unfinished_battle_marker", "unfinished_battle_text")).found;
+            bool battle = false;   // a skill choice on screen = a battle is going on
+            if (!tip)
+                for (const auto& m : cfg_.list("skill_screen_marker"))
+                    if (findOn(screen, m).found) { battle = true; break; }
+            if (tip || battle) {
+                if (onUnfinished_(tip)) { sleepMs(1000); continue; }
+                screen = grab();
+            }
         }
         if (findOn(screen, cfg_.str("home_marker", "home_marker")).found) return true;
 

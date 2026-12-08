@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
     if (cfg.boolean("keep_screen_on", true)) adb.keepScreenOn(true);
     ChapterRunner runner(bot, scripts);
     scripts.setRunner(&runner);
-    bot.setUnfinishedBattleHandler([&runner] { return runner.resumeUnfinished(); });
+    bot.setUnfinishedBattleHandler([&runner](bool tip) { return runner.resumeUnfinished(tip); });
     // Every command that plays makes sure the screen is on and Archero 2 is open first.
     if (cmd == "pick" || cmd == "task" || cmd == "chapter" || cmd == "chapters") {
         if (!bot.ensureGameRunning()) logx::warn("Archero 2 could not be opened / brought home");

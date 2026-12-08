@@ -34,9 +34,10 @@ public:
     void wakeScreen();
     bool ensureGameRunning();
 
-    // What to do when goHome meets the "unfinished battle, continue?" Tip
-    // (set in main: continue the battle with the run engine). Returns true if handled.
-    void setUnfinishedBattleHandler(std::function<bool()> h) { onUnfinished_ = std::move(h); }
+    // What to do when goHome meets a battle: the "unfinished battle, continue?" Tip
+    // (arg true: tap Confirm first) or a battle already on screen, e.g. a skill choice
+    // (arg false). Set in main: play it out with the run engine. Returns true if handled.
+    void setUnfinishedBattleHandler(std::function<bool(bool)> h) { onUnfinished_ = std::move(h); }
 
 private:
     const Config& cfg_;
@@ -44,5 +45,5 @@ private:
     Vision& vision_;
     int tapDelayMs_;
     bool restarting_ = false;
-    std::function<bool()> onUnfinished_;
+    std::function<bool(bool)> onUnfinished_;
 };

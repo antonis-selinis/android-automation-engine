@@ -33,7 +33,8 @@ public:
     // (outside a run, e.g. after the game was restarted): taps Confirm and plays the
     // battle out with the settings of the last run, then the usual after-run steps.
     // Returns false when it can't (already inside a run, or the run didn't resume).
-    bool resumeUnfinished();
+    // tapConfirm=false: no Tip, the battle is simply on screen (e.g. the bot was restarted).
+    bool resumeUnfinished(bool tapConfirm = true);
 
 private:
     struct MoveStep { int dx, dy, ms; };
@@ -47,6 +48,10 @@ private:
     bool play(const RunSpec& spec, bool resumed);   // the in-run loop, until a result screen
     bool restartAndResume();                         // force-stop, relaunch, Confirm the Tip
     bool waitInsideRun(double seconds);
+    RunSpec specFor(const std::string& profile) const;   // "" = chapter run
+    std::string lastRunFile() const;
+    void rememberRun(const std::string& profile);
+    std::string recallRun() const;
 
     bool start(const std::string& startTask);
     void pickSkill(const cv::Mat& screen, const std::string& marker);
@@ -62,4 +67,5 @@ private:
     bool fastSkill_ = false;   // pick a skill instantly (no priority search) for this run
     bool inRun_ = false;       // guards against resuming a battle from inside one
     RunSpec last_;             // settings of the last started run (used to resume it)
+    bool haveLast_ = false;
 };
